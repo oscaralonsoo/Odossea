@@ -527,9 +527,9 @@ public class SocketsUDPClient : NetLink
     {
         if (playersListText == null) return;
 
-        StringBuilder sb = new StringBuilder("Jugadores");
-        if (m_maxPlayers > 0) sb.Append(" (").Append(m_names.Length).Append('/').Append(m_maxPlayers).Append(')');
-        sb.Append(':');
+        StringBuilder sb = new StringBuilder("<size=115%>Jugadores");
+        if (m_maxPlayers > 0) sb.Append(' ').Append(m_names.Length).Append('/').Append(m_maxPlayers);
+        sb.Append("</size>");
 
         foreach (string name in m_names)
         {

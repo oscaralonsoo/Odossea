@@ -21,6 +21,7 @@ public class SocketsUDPServer : NetLink
 {
     [Header("Sala")]
     public TextMeshProUGUI playersText;
+    public TextMeshProUGUI roomCodeText;             // optional: the room code in its own box
     public TMP_InputField inputChat;
     public TextMeshProUGUI chatHistoryText;
     public int port = 9050;
@@ -107,7 +108,7 @@ public class SocketsUDPServer : NetLink
         NetUtil.StartThread(delegate { ReceiveLoop(socket); });
 
         m_roomCode = RoomCode.NewCode();
-        SetStatus("Sala abierta. Pasale el codigo al otro jugador para que se una");
+        SetStatus("Sala abierta, esperando jugadores");
         Debug.Log("[Lobby] sala " + m_roomCode + " en el puerto " + port + ", IP: " + NetUtil.LocalIps());
         RefreshUI();
     }
@@ -511,12 +512,14 @@ public class SocketsUDPServer : NetLink
 
     void RefreshUI()
     {
+        // The code has its own box when the scene has one; if not, it goes on top of the players.
+        if (roomCodeText != null) roomCodeText.text = m_roomCode.Length > 0 ? RoomCode.Readable(m_roomCode) : "";
         if (playersText == null) return;
 
         StringBuilder sb = new StringBuilder();
-        // The code lives here (always on screen); status messages come and go below it.
-        if (m_roomCode.Length > 0) sb.Append("Codigo de la sala:\n<size=150%>").Append(RoomCode.Readable(m_roomCode)).Append("</size>\n\n");
-        sb.Append("Sala de espera (").Append(m_players.Count + 1).Append('/').Append(maxPlayers).Append("):\n");
+        if (roomCodeText == null && m_roomCode.Length > 0)
+            sb.Append("Codigo de la sala:\n<size=150%>").Append(RoomCode.Readable(m_roomCode)).Append("</size>\n\n");
+        sb.Append("<size=115%>Jugadores ").Append(m_players.Count + 1).Append('/').Append(maxPlayers).Append("</size>\n");
         sb.Append(HostLabel);
         foreach (LobbyPlayer p in m_players)
         {
