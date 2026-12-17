@@ -46,6 +46,9 @@ public class SocketsUDPServer : NetLink
     long m_nextTickMs;
     string m_status = "";
     string m_roomCode = "";
+    // Last lines of the chat, so whoever joins later also sees what was said before.
+    readonly List<string> m_chatLog = new List<string>();
+    const int ChatLogLines = 50;
 
     // New every time the room opens, even with the same IP: see RoomCode.
     public string Code { get { return m_roomCode; } }
@@ -243,6 +246,12 @@ public class SocketsUDPServer : NetLink
         {
             RemovePlayer(player, "ha salido");
         }
+        else if (text.StartsWith("GETHISTORY:"))
+        {
+            // The client asks until a HISTORY arrives (UDP can lose it). Always the same
+            // snapshot, taken when it joined, so it never gets a line twice.
+            SendText(player.endpoint, "HISTORY:" + player.history);
+        }
         else if (text.StartsWith("READY:"))
         {
             player.ready = true;
@@ -279,10 +288,15 @@ public class SocketsUDPServer : NetLink
         player.lastSeenMs = ms;
         m_players.Add(player);
 
+        // What was said before this player came in. Lines never contain a line break
+        // (CHAT strips them), so one text message with one line per row is enough.
+        player.history = string.Join("\n", m_chatLog.ToArray());
+
         string joined = "* " + player.name + " se ha unido";
         AddChatLine(joined);
         Broadcast("CHAT:" + joined);
         BroadcastPlayerList();
+        SendText(from, "HISTORY:" + player.history);
     }
 
     void RemovePlayer(LobbyPlayer player, string reason)
@@ -483,6 +497,9 @@ public class SocketsUDPServer : NetLink
 
     void AddChatLine(string line)
     {
+        m_chatLog.Add(line);
+        if (m_chatLog.Count > ChatLogLines) m_chatLog.RemoveAt(0);
+
         if (chatHistoryText == null) return;
         chatHistoryText.text += "\n" + line;
         if (chatScroll != null)

@@ -9,4 +9,5 @@ public class LobbyPlayer
     public int pingMs = -1;
     public int index;           // 1, 2, 3...: set when the game starts (the host is 0)
     public bool ready;          // the client confirmed it received START
+    public string history = ""; // chat lines from before it joined (sent as HISTORY)
 }

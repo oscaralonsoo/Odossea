@@ -59,6 +59,7 @@ public class SocketsUDPClient : NetLink
     List<IPEndPoint> m_searchTargets;
     const int SearchSeconds = 6;
     bool m_hostHeartbeat;               // the host sends SPING: from then on we watch for its silence
+    bool m_historyReceived;             // the chat from before we joined already arrived (HISTORY)
     string m_status = "";
 
     // ---------------------------------------------------------------- NetLink ---
@@ -145,6 +146,7 @@ public class SocketsUDPClient : NetLink
 
         m_playerName = NetUtil.CleanName(rawName, 16);
         m_confirmed = false;
+        m_historyReceived = false;
         m_lost = false;
         m_joinAttempts = 0;
         m_lastJoinMs = -1000;           // the first JOIN goes out in the next Update
@@ -241,6 +243,8 @@ public class SocketsUDPClient : NetLink
             // thread (as before): one thread less, and it goes through the simulator like the rest.
             m_lastPingMs = NetUtil.NowMs;
             SendText("PING:");
+            // The host sends HISTORY when we join; if that datagram was lost, ask again.
+            if (!m_historyReceived) SendText("GETHISTORY:");
         }
     }
 
@@ -333,6 +337,15 @@ public class SocketsUDPClient : NetLink
         {
             AddChat(text.Substring(5));
         }
+        else if (text.StartsWith("HISTORY:"))
+        {
+            // Only the first one counts (the host may answer several GETHISTORY).
+            if (!m_historyReceived)
+            {
+                m_historyReceived = true;
+                AddHistory(text.Substring(8));
+            }
+        }
         else if (text.StartsWith("SPING:"))
         {
             m_hostHeartbeat = true;
@@ -417,6 +430,8 @@ public class SocketsUDPClient : NetLink
 
         NetSession.LastMessage = message ?? "";
         if (playersListText != null) playersListText.text = "";
+        // On joining again the host sends the whole chat (HISTORY): keeping this one would repeat it.
+        if (chatHistoryText != null) chatHistoryText.text = "";
         ShowRoom(false);
 
         if (SceneManager.GetActiveScene().name != joinSceneName && Application.CanStreamedLevelBeLoaded(joinSceneName))
@@ -480,6 +495,21 @@ public class SocketsUDPClient : NetLink
         string[] parts = s.Split(',');
         for (int i = 0; i < parts.Length; i++) parts[i] = parts[i].Trim();
         return parts;
+    }
+
+    // The chat from before we joined goes ABOVE what we already show: a CHAT line can arrive
+    // before the HISTORY. The host's snapshot ends just before our "se ha unido", so no line
+    // shows up twice.
+    void AddHistory(string block)
+    {
+        if (chatHistoryText == null || block.Length == 0) return;
+        string earlier = "\n" + block.Replace("\r", "");
+        chatHistoryText.text = earlier + chatHistoryText.text;
+        if (chatScroll != null)
+        {
+            Canvas.ForceUpdateCanvases();
+            chatScroll.verticalNormalizedPosition = 0f;
+        }
     }
 
     void AddChat(string line)
