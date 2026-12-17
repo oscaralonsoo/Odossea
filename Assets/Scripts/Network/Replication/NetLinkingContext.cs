@@ -7,9 +7,11 @@ public class NetLinkingContext
     readonly Dictionary<int, GameObject> m_objects = new Dictionary<int, GameObject>();
     int m_nextId = 1;                       // 0 = no ID
 
+    // Spawned objects get IDs in the range of the PC that creates them (index << 24), so the
+    // cubes each PC shoots never clash. Scene objects use negative IDs (NetWorldObject).
     public int RegisterNew(GameObject go)
     {
-        int id = m_nextId++;
+        int id = (NetSession.LocalIndex << 24) | (m_nextId++ & 0xFFFFFF);
         m_objects[id] = go;
         return id;
     }

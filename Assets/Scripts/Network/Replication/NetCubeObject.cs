@@ -2,8 +2,9 @@ using System.Collections;
 using System.IO;
 using UnityEngine;
 
-// Replicated mass cube. Host: normal physics object. Client: kinematic copy, interpolated
-// between the host's states (Lab 9). Prefab type = 0.
+// Replicated mass cube. Each PC owns the cubes it shoots, like its own player: there it is a
+// normal physics object. On the other PC it is a kinematic copy, interpolated between the
+// owner's states (Lab 9). Prefab type = 0.
 public class NetCubeObject : NetObject
 {
 
@@ -20,6 +21,7 @@ public class NetCubeObject : NetObject
     bool m_goneRequested;
 
     public bool IsReplica { get; private set; }
+    public override bool OwnedHere { get { return !IsReplica; } }
 
     void Awake()
     {
@@ -79,7 +81,7 @@ public class NetCubeObject : NetObject
         if (!IsReplica || m_states.Count == 0) return;
 
         GameNet net = GameNet.Instance;
-        RenderClock clock = net != null ? net.HostClock : null;
+        RenderClock clock = net != null ? net.PlayerClock(owner) : null;   // the owner's ticks
         if (clock == null || !clock.Started) return;
 
         Vector2 a, b;

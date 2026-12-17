@@ -25,6 +25,9 @@ public class DropableCubeTrigger : MonoBehaviour
 
             if (otherDropableCube == null) return;
 
+            // Online, cubes only merge on the PC that owns both; a copy is never merged.
+            if (NetCube.IsReplica(dropableCube) || NetCube.IsReplica(otherDropableCube)) return;
+
             otherRigidbody = otherDropableCube.GetComponent<Rigidbody2D>();
 
             if (otherRigidbody == null) return;

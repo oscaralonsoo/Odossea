@@ -22,23 +22,10 @@ public class MassCubeInstantiator : MonoBehaviour
     {
         Vector2 origin = player.GetCenterPosition();
 
-        // Online client: the host creates the cube.
-        if (NetSession.IsOnline && !NetSession.IsHost)
-        {
-            NetCube.RequestShoot(origin, direction);
-            ApplyRecoilForce(direction);
-            return;
-        }
-
+        // Online, each PC creates and simulates the cubes it shoots and replicates them.
         GameObject cube = LaunchCube(direction, false, origin, launchForce);
         ApplyRecoilForce(direction);
-        NetCube.OnHostShoot(cube, NetSession.LocalIndex);
-    }
-
-    // Client shot rebuilt on the host: no recoil.
-    public GameObject ShootFromNetwork(Vector2 origin, Vector2 direction)
-    {
-        return LaunchCube(direction, false, origin, launchForce);
+        NetCube.OnLocalShoot(cube);
     }
 
 

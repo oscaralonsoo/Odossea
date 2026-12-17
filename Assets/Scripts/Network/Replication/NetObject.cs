@@ -13,7 +13,11 @@ public class NetObject : MonoBehaviour
     [HideInInspector] public int id;
     public byte type;                    // index in NetPrefabTable
 
-    // Host, once per tick: is there anything new to send?
+    // Who simulates it and replicates it to the others: the host for level objects, the PC
+    // that shot it for a mass cube.
+    public virtual bool OwnedHere { get { return NetSession.IsHost; } }
+
+    // Owner, once per tick: is there anything new to send?
     public virtual bool ShouldSend() { return true; }
 
     public virtual void Write(BinaryWriter w)

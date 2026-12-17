@@ -97,12 +97,10 @@ public class GameNet : MonoBehaviour
 
         peer = new Peer();
         peer.index = index;
-        if (IsHost)
-        {
-            peer.replication = new ReplicationManagerServer(Linking);
-            // A late peer must get every object that already exists.
-            foreach (int id in Linking.IdsSnapshot()) peer.replication.MarkCreate(id);
-        }
+        // Every PC replicates what it owns: the host the level, each PC its own cubes.
+        peer.replication = new ReplicationManagerServer(Linking);
+        // A late peer must get every object that already exists.
+        foreach (int id in Linking.IdsSnapshot()) if (OwnsId(id)) peer.replication.MarkCreate(id);
 
         // Every delivery result goes to everything that may have written into that packet.
         // Each one only reacts to packets it knows (Lab 8 slide 28).
@@ -175,7 +173,7 @@ public class GameNet : MonoBehaviour
     void Tick()
     {
         m_tick++;
-        if (IsHost) MarkReplicationUpdates();
+        MarkReplicationUpdates();
 
         byte[] playerState = BuildLocalPlayerState();
 
@@ -233,6 +231,8 @@ public class GameNet : MonoBehaviour
     {
         foreach (int id in Linking.IdsSnapshot())
         {
+            if (!OwnsId(id)) continue;
+
             GameObject go = Linking.Find(id);
             if (go == null)
             {
@@ -241,7 +241,7 @@ public class GameNet : MonoBehaviour
                 continue;
             }
             NetObject obj = go.GetComponent<NetObject>();
-            if (obj != null && obj.ShouldSend()) ForEachReplication(r => r.MarkUpdate(id));
+            if (obj != null && obj.OwnedHere && obj.ShouldSend()) ForEachReplication(r => r.MarkUpdate(id));
         }
     }
 
@@ -249,6 +249,13 @@ public class GameNet : MonoBehaviour
     {
         foreach (Peer peer in m_peers.Values)
             if (peer.replication != null) action(peer.replication);
+    }
+
+    // Scene objects (negative IDs) belong to the host, spawned ones to the PC in their top byte.
+    public static bool OwnsId(int id)
+    {
+        if (id < 0) return NetSession.IsHost;
+        return (id >> 24) == NetSession.LocalIndex;
     }
 
     public int RegisterNew(NetObject obj)
@@ -269,7 +276,7 @@ public class GameNet : MonoBehaviour
     public void NetObjectDestroyed(NetObject obj)
     {
         Linking.Unregister(obj.id);
-        if (IsHost) ForEachReplication(r => r.MarkDestroy(obj.id));
+        if (OwnsId(obj.id)) ForEachReplication(r => r.MarkDestroy(obj.id));
     }
 
     // ---------------------------------------------------------------- Sending ---
@@ -335,7 +342,7 @@ public class GameNet : MonoBehaviour
                     HandlePlayerState(Serializer.ReadPlayerState(reader), sender, tick);
                     break;
                 case MsgType.Replication:
-                    if (!IsHost) m_repClient.ReadPacket(reader);
+                    m_repClient.ReadPacket(reader);   // the host's level objects or the other PC's cubes
                     break;
                 case MsgType.Event:
                     peer.events.ReadPacket(reader, message => HandleEvent(Serializer.DeserializeEvent(message), sender));
