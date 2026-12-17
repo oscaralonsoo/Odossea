@@ -26,6 +26,7 @@ public class SocketsUDPServer : NetLink
     public TextMeshProUGUI chatHistoryText;
     public int port = 9050;
     public string serverName = "Host";
+    public TMP_InputField inputHostName;             // optional: the host types its own name here
 
     [Header("Partida")]
     public int maxPlayers = 2;                       // includes the host
@@ -37,6 +38,8 @@ public class SocketsUDPServer : NetLink
     public bool bonusMessages = true;                // false = only the plain lobby messages
 
     const int TimeoutMs = 5000;
+    const int NameMaxLength = 16;                    // same limit as the client
+    const string HostNamePref = "Odossea.HostName";  // the host's name is kept for the next time
 
     readonly ConcurrentQueue<NetPacket> m_packets = new ConcurrentQueue<NetPacket>();
     readonly List<LobbyPlayer> m_players = new List<LobbyPlayer>();
@@ -82,6 +85,17 @@ public class SocketsUDPServer : NetLink
     void Start()
     {
         Application.runInBackground = true;
+
+        // The name of the last time, so the room opens with it. Enter (or leaving the field)
+        // applies a new one, also with the room already open.
+        serverName = CleanHostName(PlayerPrefs.GetString(HostNamePref, serverName));
+        if (inputHostName != null)
+        {
+            inputHostName.characterLimit = NameMaxLength;
+            inputHostName.SetTextWithoutNotify(serverName == "Host" ? "" : serverName);
+            inputHostName.onEndEdit.AddListener(SetHostName);
+        }
+
         StartNetwork();
     }
 
@@ -426,6 +440,28 @@ public class SocketsUDPServer : NetLink
         return true;
     }
 
+    // Field "Tu nombre" of the host. The players see the new name in the list and in the
+    // next chat lines; what was already said keeps the old one.
+    public void SetHostName(string rawName)
+    {
+        if (m_gameStarted) return;
+
+        string oldLabel = HostLabel;
+        string newName = CleanHostName(rawName);
+        if (inputHostName != null) inputHostName.SetTextWithoutNotify(newName == "Host" ? "" : newName);
+        PlayerPrefs.SetString(HostNamePref, newName);
+        PlayerPrefs.Save();
+        if (newName == serverName) return;
+
+        serverName = newName;
+        if (!m_running) { RefreshUI(); return; }
+
+        string line = "* " + oldLabel + " ahora se llama " + HostLabel;
+        AddChatLine(line);
+        Broadcast("CHAT:" + line);
+        BroadcastPlayerList();
+    }
+
     // Button "Iniciar partida".
     public void StartGame()
     {
@@ -463,7 +499,19 @@ public class SocketsUDPServer : NetLink
     }
 
     // ------------------------------------------------------------- Utilities ---
-    string HostLabel { get { return NetUtil.CleanName(serverName, 16) + " (Host)"; } }
+    string HostLabel { get { return CleanHostName(serverName) + " (Host)"; } }
+
+    // Same cleaning as the client's names (no ',' or '=', which split the PLAYERS list), but
+    // an empty name is "Host" instead of "Player".
+    static string CleanHostName(string raw)
+    {
+        if (raw == null || raw.Trim().Length == 0) return "Host";
+        string name = NetUtil.CleanName(raw, NameMaxLength);
+        // "(Host)" is added by HostLabel: typing it would show it twice.
+        if (name.EndsWith("(Host)", StringComparison.OrdinalIgnoreCase))
+            name = name.Substring(0, name.Length - 6).Trim();
+        return name.Length == 0 ? "Host" : name;
+    }
 
     LobbyPlayer FindPlayer(EndPoint endpoint)
     {
