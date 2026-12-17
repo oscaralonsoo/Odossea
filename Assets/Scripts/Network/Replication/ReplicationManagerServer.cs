@@ -1,61 +1,79 @@
-using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using UnityEngine;
 
-// Host side: the game marks changes, WritePackets() turns them into bytes once per tick.
-// Packet: [MsgType][int sequence][int count] then entries
+// Host side, ONE PER CLIENT (each client loses different packets): the game marks changes,
+// WritePackets() turns them into bytes once per tick.
+//
+// Lab 8: instead of Lab 7's blind 1 s repeat of every Create and Destroy, the manager notes what
+// each packet carried. Acked: forget the note. Failed: mark those objects again, so the next
+// tick sends their state of NOW (not a copy of the old packet).
+//
+// Packet body (after the header): [MsgType.Replication][int count] then entries
 //   Destroy:          [int id][byte action]
 //   Create / Update:  [int id][byte action][byte type][object fields]
 public class ReplicationManagerServer
 {
     const int MaxPacketBytes = 1100;
 
+    public struct OutPacket
+    {
+        public byte[] data;
+        public List<(int id, ReplicationAction action)> carried;
+    }
+
     readonly NetLinkingContext m_linking;
     readonly Dictionary<int, ReplicationAction> m_pending = new Dictionary<int, ReplicationAction>();
-    readonly Dictionary<int, (ReplicationAction action, float until)> m_repeat =
-        new Dictionary<int, (ReplicationAction, float)>();
-    int m_sequence;
+    readonly Dictionary<int, List<(int id, ReplicationAction action)>> m_carried =
+        new Dictionary<int, List<(int, ReplicationAction)>>();
 
     public ReplicationManagerServer(NetLinkingContext linking) { m_linking = linking; }
 
-    public void MarkCreate(int id)
-    {
-        m_pending[id] = ReplicationAction.Create;
-        m_repeat[id] = (ReplicationAction.Create, Time.unscaledTime + 1f);
-    }
+    public void MarkCreate(int id) { m_pending[id] = ReplicationAction.Create; }
 
-    public void MarkDestroy(int id)
-    {
-        m_pending[id] = ReplicationAction.Destroy;
-        m_repeat[id] = (ReplicationAction.Destroy, Time.unscaledTime + 1f);
-    }
+    public void MarkDestroy(int id) { m_pending[id] = ReplicationAction.Destroy; }
 
+    // An Update never replaces a pending Create or Destroy.
     public void MarkUpdate(int id)
     {
-        if (!m_pending.ContainsKey(id))
-            m_pending[id] = ReplicationAction.Update;
+        if (!m_pending.ContainsKey(id)) m_pending[id] = ReplicationAction.Update;
     }
 
     public void Reset()
     {
         m_pending.Clear();
-        m_repeat.Clear();
+        m_carried.Clear();
     }
 
-    public List<byte[]> WritePackets()
-    {
-        foreach (int id in m_repeat.Keys.ToList())
-        {
-            if (Time.unscaledTime > m_repeat[id].until) m_repeat.Remove(id);
-            else m_pending[id] = m_repeat[id].action;
-        }
+    // ------------------------------------------------------ delivery results ---
+    public void OnSent(int packet, List<(int id, ReplicationAction action)> carried) { m_carried[packet] = carried; }
 
-        List<byte[]> packets = new List<byte[]>();
+    public void HandleDeliverySuccess(int packet) { m_carried.Remove(packet); }
+
+    public void HandleDeliveryFailure(int packet)
+    {
+        List<(int id, ReplicationAction action)> carried;
+        if (!m_carried.TryGetValue(packet, out carried)) return;   // not ours (events, player state)
+        m_carried.Remove(packet);
+
+        foreach ((int id, ReplicationAction action) in carried)
+        {
+            if (action == ReplicationAction.Destroy) MarkDestroy(id);       // a lost Destroy always goes again
+            else if (m_linking.Find(id) == null) continue;                  // destroyed since: its Destroy is on its way
+            else if (action == ReplicationAction.Create) MarkCreate(id);
+            else MarkUpdate(id);
+        }
+    }
+
+    // ----------------------------------------------------------------- writing ---
+    public List<OutPacket> WritePackets()
+    {
+        List<OutPacket> packets = new List<OutPacket>();
+        if (m_pending.Count == 0) return packets;
+
         MemoryStream body = new MemoryStream();
         BinaryWriter writer = new BinaryWriter(body);
-        int count = 0;
+        List<(int id, ReplicationAction action)> carried = new List<(int, ReplicationAction)>();
 
         foreach (KeyValuePair<int, ReplicationAction> entry in m_pending)
         {
@@ -75,30 +93,29 @@ public class ReplicationManagerServer
                 writer.Write(obj.type);
                 obj.Write(writer);
             }
-            count++;
+            carried.Add((entry.Key, entry.Value));
 
             if (body.Length >= MaxPacketBytes)
             {
-                packets.Add(Finish(body, count));
+                packets.Add(Finish(body, carried));
                 body = new MemoryStream();
                 writer = new BinaryWriter(body);
-                count = 0;
+                carried = new List<(int, ReplicationAction)>();
             }
         }
-        if (count > 0) packets.Add(Finish(body, count));
+        if (carried.Count > 0) packets.Add(Finish(body, carried));
 
         m_pending.Clear();
         return packets;
     }
 
-    byte[] Finish(MemoryStream body, int count)
+    static OutPacket Finish(MemoryStream body, List<(int id, ReplicationAction action)> carried)
     {
         MemoryStream stream = new MemoryStream();
         BinaryWriter writer = new BinaryWriter(stream);
         writer.Write((byte)MsgType.Replication);
-        writer.Write(m_sequence++);
-        writer.Write(count);
+        writer.Write(carried.Count);
         writer.Write(body.ToArray());
-        return stream.ToArray();
+        return new OutPacket { data = stream.ToArray(), carried = carried };
     }
 }

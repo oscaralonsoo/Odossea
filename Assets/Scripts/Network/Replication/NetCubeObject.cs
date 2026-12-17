@@ -1,16 +1,15 @@
 using System.IO;
 using UnityEngine;
 
-// Replicated mass cube. Host: normal physics object. Client: kinematic copy. Prefab type = 0.
+// Replicated mass cube. Host: normal physics object. Client: kinematic copy, interpolated
+// between the host's states (Lab 9). Prefab type = 0.
 public class NetCubeObject : NetObject
 {
-    const float Smoothing = 20f;
 
     public byte owner;                       // player that shot it, gives the colour
 
     DropableCube m_cube;
-    Vector2 m_target;
-    bool m_hasTarget;
+    readonly Interpolation<Vector2> m_states = new Interpolation<Vector2>();
     bool m_looksApplied;
     bool m_goneRequested;
 
@@ -43,9 +42,9 @@ public class NetCubeObject : NetObject
         float x = r.ReadSingle();
         float y = r.ReadSingle();
 
-        m_target = new Vector2(x, y);
-        if (!m_hasTarget) MoveTo(m_target);
-        m_hasTarget = true;
+        // The first state places it at once: a new cube does not slide in from (0, 0).
+        if (m_states.Count == 0) MoveTo(new Vector2(x, y));
+        m_states.Add(GameNet.Instance.PacketTick, new Vector2(x, y));
 
         while (m_cube.growNum < grow) m_cube.Grow(1);
         if (!m_looksApplied) ApplyOwnerLook();
@@ -53,9 +52,16 @@ public class NetCubeObject : NetObject
 
     void Update()
     {
-        if (!IsReplica || !m_hasTarget) return;
-        float t = 1f - Mathf.Exp(-Smoothing * Time.deltaTime);
-        MoveTo(Vector2.Lerp(m_cube.transform.position, m_target, t));
+        if (!IsReplica || m_states.Count == 0) return;
+
+        GameNet net = GameNet.Instance;
+        RenderClock clock = net != null ? net.HostClock : null;
+        if (clock == null || !clock.Started) return;
+
+        Vector2 a, b;
+        float t;
+        m_states.Sample(clock.ShownTick, out a, out b, out t);
+        MoveTo(Vector2.Lerp(a, b, t));
     }
 
     void MoveTo(Vector2 cubePosition)

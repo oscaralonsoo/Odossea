@@ -39,6 +39,7 @@ public class SocketsUDPServer : NetLink
 
     readonly ConcurrentQueue<NetPacket> m_packets = new ConcurrentQueue<NetPacket>();
     readonly List<LobbyPlayer> m_players = new List<LobbyPlayer>();
+    readonly List<int> m_peers = new List<int>();
     Socket m_socket;
     volatile bool m_running;
     bool m_gameStarted;
@@ -49,9 +50,22 @@ public class SocketsUDPServer : NetLink
     public override bool IsHost { get { return true; } }
     public override int LocalIndex { get { return 0; } }
 
-    public override void SendGame(byte[] data)
+    public override IList<int> Peers
     {
-        foreach (LobbyPlayer p in m_players) SendRaw(p.endpoint, data);
+        get
+        {
+            m_peers.Clear();
+            if (m_gameStarted) foreach (LobbyPlayer p in m_players) m_peers.Add(p.index);
+            return m_peers;
+        }
+    }
+
+    public override void SendGameTo(int peer, byte[] data)
+    {
+        foreach (LobbyPlayer p in m_players)
+        {
+            if (p.index == peer) SendRaw(p.endpoint, data);
+        }
     }
 
     public override void Shutdown() { Disconnect(); }
@@ -118,7 +132,11 @@ public class SocketsUDPServer : NetLink
     public void Disconnect()
     {
         if (!m_running) return;
-        Broadcast("CLOSED:");
+
+        // Not through the simulator: the socket closes right after this.
+        byte[] closed = Serializer.Text("CLOSED:");
+        foreach (LobbyPlayer p in m_players) NetSimulator.SendNow(m_socket, closed, p.endpoint);
+
         m_running = false;
         m_players.Clear();
         NetUtil.CloseSocket(m_socket);
@@ -303,12 +321,10 @@ public class SocketsUDPServer : NetLink
     }
 
     // --------------------------------------------------------------- Sending ---
+    // Every datagram goes through the simulator (F2).
     void SendRaw(EndPoint to, byte[] data)
     {
-        Socket socket = m_socket;
-        if (socket == null || to == null) return;
-        try { socket.SendTo(data, to); }
-        catch (Exception) { }
+        NetSimulator.Send(m_socket, data, to);
     }
 
     void SendText(EndPoint to, string text) { SendRaw(to, Serializer.Text(text)); }

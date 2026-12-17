@@ -38,12 +38,6 @@ public static class NetUtil
         catch (Exception) { }
     }
 
-    // True when sequence number 'a' is newer than 'b', also after the ushort wraps around.
-    public static bool IsNewer(ushort a, ushort b)
-    {
-        return unchecked((short)(a - b)) > 0;
-    }
-
     // Takes out what would break the text protocol (commas, '=', line breaks) and cuts the length.
     public static string CleanName(string raw, int maxLen)
     {

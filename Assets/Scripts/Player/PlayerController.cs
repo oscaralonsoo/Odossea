@@ -137,10 +137,11 @@ public class PlayerController : MonoBehaviour
     }
 
     // -------- INPUT --------
-    public void OnMove(InputValue value) => inputDirection = value.Get<Vector2>();
+    // Online the pause menu does not stop time: while it is open the player ignores the input.
+    public void OnMove(InputValue value) => inputDirection = InGameMenuManager.IsPaused ? Vector2.zero : value.Get<Vector2>();
     public void OnJump(InputValue value)
     {
-        if (value.isPressed)
+        if (value.isPressed && !InGameMenuManager.IsPaused)
             jumpRequested = true;
     }
 
@@ -170,7 +171,7 @@ public class PlayerController : MonoBehaviour
                 aimDirection = dir.normalized;
         }
 
-        if (Time.timeScale == 0)
+        if (InGameMenuManager.IsPaused)
             return;
         if (value.isPressed)
         {

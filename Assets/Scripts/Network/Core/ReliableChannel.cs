@@ -1,95 +1,84 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 
-// A small "reliable messages over UDP" layer, only for the few things that must not be lost.
+// Lab 8: messages that must arrive, every one, once and in order (events: shoot, cube gone,
+// scene change). One per connection, used both ways.
 //
-//   sender:    gives the event a number, keeps a copy and resends it every 150 ms
-//              until the receiver answers with an Ack carrying the same number
-//   receiver:  always answers with an Ack, but only processes a number the first time
-//              (the Ack itself can be lost, so the sender may send the same event twice)
+//   sender:    every message waits in m_unacked until a packet that carried it is acked.
+//              Every tick the packet carries the whole list, oldest first, up to 32.
+//   receiver:  handles a message only if its id is the next one expected. Copies are skipped.
 //
-// Positions do NOT use this: they are sent unreliably, because a lost position is
-// replaced by the next one 33 ms later and resending an old position would only add lag.
+// Positions do NOT use this: a lost position is replaced by the next tick's one.
 public class ReliableChannel
 {
-    public const long ResendAfterMs = 150;
-    public const int MaxAttempts = 60;          // about 9 seconds: then the other side is gone
-    const int RememberReceived = 512;
+    const int MaxPerPacket = 32;                // stays well under 1200 bytes
 
-    class Pending
+    readonly MsgType m_type;
+    readonly List<(int id, byte[] data)> m_unacked = new List<(int, byte[])>();   // oldest first
+    readonly Dictionary<int, int> m_lastIdIn = new Dictionary<int, int>();         // packet -> newest message in it
+    int m_nextId, m_lastWritten;
+    int m_nextExpected;
+
+    public ReliableChannel(MsgType type) { m_type = type; }
+
+    public int Unacked { get { return m_unacked.Count; } }
+
+    public void Send(byte[] data) { m_unacked.Add((m_nextId++, data)); }
+
+    // Once per tick. Null when nothing waits.
+    public byte[] WritePacket()
     {
-        public byte[] message;
-        public long lastSentMs;
-        public int attempts = 1;
-    }
+        if (m_unacked.Count == 0) return null;
+        int count = Math.Min(m_unacked.Count, MaxPerPacket);
 
-    readonly Dictionary<ushort, Pending> m_pending = new Dictionary<ushort, Pending>();
-    readonly HashSet<ushort> m_received = new HashSet<ushort>();
-    readonly Queue<ushort> m_receivedOrder = new Queue<ushort>();
-    readonly List<ushort> m_expired = new List<ushort>();
-    ushort m_nextId;
-
-    public int PendingCount { get { return m_pending.Count; } }
-
-    // 0 is never used, so a default(ushort) can not be mistaken for a real event.
-    public ushort NextId()
-    {
-        m_nextId++;
-        if (m_nextId == 0) m_nextId = 1;
-        return m_nextId;
-    }
-
-    public void Track(ushort id, byte[] message, long nowMs)
-    {
-        Pending pending = new Pending();
-        pending.message = message;
-        pending.lastSentMs = nowMs;
-        m_pending[id] = pending;
-    }
-
-    public void Acknowledge(ushort id)
-    {
-        m_pending.Remove(id);
-    }
-
-    // Fills 'output' with the messages that have waited too long for their Ack.
-    public void CollectResends(long nowMs, List<byte[]> output)
-    {
-        output.Clear();
-        m_expired.Clear();
-
-        foreach (KeyValuePair<ushort, Pending> pair in m_pending)
+        MemoryStream stream = new MemoryStream();
+        BinaryWriter writer = new BinaryWriter(stream);
+        writer.Write((byte)m_type);
+        writer.Write(count);
+        for (int i = 0; i < count; i++)
         {
-            Pending pending = pair.Value;
-            if (nowMs - pending.lastSentMs < ResendAfterMs) continue;
-
-            if (pending.attempts >= MaxAttempts)
-            {
-                m_expired.Add(pair.Key);
-                continue;
-            }
-
-            pending.attempts++;
-            pending.lastSentMs = nowMs;
-            output.Add(pending.message);
+            writer.Write(m_unacked[i].id);
+            writer.Write((ushort)m_unacked[i].data.Length);
+            writer.Write(m_unacked[i].data);
         }
-
-        foreach (ushort id in m_expired) m_pending.Remove(id);
+        m_lastWritten = m_unacked[count - 1].id;
+        return stream.ToArray();
     }
 
-    // True the first time an id is seen, false for a repeated one.
-    public bool IsNew(ushort id)
-    {
-        if (!m_received.Add(id)) return false;
+    // With the number the packet got in the header.
+    public void OnSent(int packet) { m_lastIdIn[packet] = m_lastWritten; }
 
-        m_receivedOrder.Enqueue(id);
-        while (m_receivedOrder.Count > RememberReceived) m_received.Remove(m_receivedOrder.Dequeue());
-        return true;
+    // Its messages are still in m_unacked: the next tick carries them again.
+    public void HandleDeliveryFailure(int packet) { m_lastIdIn.Remove(packet); }
+
+    public void HandleDeliverySuccess(int packet)
+    {
+        int last;
+        if (m_lastIdIn.TryGetValue(packet, out last))
+        {
+            m_lastIdIn.Remove(packet);
+            m_unacked.RemoveAll(m => m.id <= last);
+        }
+    }
+
+    // The MsgType byte was already read.
+    public void ReadPacket(BinaryReader reader, Action<byte[]> handle)
+    {
+        int count = reader.ReadInt32();
+        for (int i = 0; i < count; i++)
+        {
+            int id = reader.ReadInt32();
+            byte[] data = reader.ReadBytes(reader.ReadUInt16());   // read whole, even to skip it
+            if (id < m_nextExpected) continue;                     // a copy, already handled
+            m_nextExpected = id + 1;
+            handle(data);
+        }
     }
 
     public void Clear()
     {
-        m_pending.Clear();
-        m_received.Clear();
-        m_receivedOrder.Clear();
+        m_unacked.Clear();
+        m_lastIdIn.Clear();
     }
 }

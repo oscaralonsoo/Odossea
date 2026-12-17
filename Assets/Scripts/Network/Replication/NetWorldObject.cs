@@ -3,11 +3,12 @@ using UnityEngine;
 
 // Platform or door already in the scene: the host moves it, the client copies it.
 // Added by NetWorld. The ID comes from the position in the hierarchy.
+// Client: the states go into a snapshot buffer and the object is drawn where it was at the
+// host's ShownTick (Lab 9 entity interpolation), not chased towards the newest state.
 public class NetWorldObject : NetObject
 {
     const float KeepAliveSeconds = 1f;
     const float MoveEpsilon = 0.001f;
-    const float Smoothing = 20f;
 
     Rigidbody2D m_body;
     bool m_isHost;
@@ -18,8 +19,7 @@ public class NetWorldObject : NetObject
     float m_lastSentTime = -10f;
 
     // client
-    Vector2 m_target;
-    bool m_hasTarget;
+    readonly Interpolation<Vector2> m_states = new Interpolation<Vector2>();
 
     public static NetWorldObject Attach(GameObject target, params Behaviour[] driversToDisableOnClient)
     {
@@ -77,18 +77,24 @@ public class NetWorldObject : NetObject
         float x = r.ReadSingle();
         float y = r.ReadSingle();
         r.ReadSingle();                      // angle, unused
-        m_target = new Vector2(x, y);
-        m_hasTarget = true;
+        m_states.Add(GameNet.Instance.PacketTick, new Vector2(x, y));
     }
 
     void FixedUpdate()
     {
-        if (m_isHost || !m_hasTarget) return;
+        if (m_isHost || m_states.Count == 0) return;
 
-        float t = 1f - Mathf.Exp(-Smoothing * Time.fixedDeltaTime);
-        if (m_body != null)
-            m_body.MovePosition(Vector2.Lerp(m_body.position, m_target, t));
-        else
-            transform.position = Vector2.Lerp(transform.position, m_target, t);
+        GameNet net = GameNet.Instance;
+        RenderClock clock = net != null ? net.HostClock : null;
+        if (clock == null || !clock.Started) return;
+
+        Vector2 a, b;
+        float t;
+        m_states.Sample(clock.ShownTick, out a, out b, out t);
+        Vector2 position = Vector2.Lerp(a, b, t);
+
+        // MovePosition gives the kinematic body a velocity, so a player standing on it is carried.
+        if (m_body != null) m_body.MovePosition(position);
+        else transform.position = new Vector3(position.x, position.y, transform.position.z);
     }
 }

@@ -6,7 +6,6 @@ public class ReplicationManagerClient
 {
     readonly NetLinkingContext m_linking;
     readonly NetPrefabTable m_prefabs;
-    int m_lastSequence = -1;
 
     public ReplicationManagerClient(NetLinkingContext linking, NetPrefabTable prefabs)
     {
@@ -14,13 +13,10 @@ public class ReplicationManagerClient
         m_prefabs = prefabs;
     }
 
-    // The MsgType byte is already read.
+    // The header and the MsgType byte are already read. Packets that arrive late, behind a newer
+    // one, never get here: the DeliveryNotificationManager drops them (no ghost after a Destroy).
     public void ReadPacket(BinaryReader reader)
     {
-        int sequence = reader.ReadInt32();
-        if (sequence <= m_lastSequence) return;
-        m_lastSequence = sequence;
-
         int count = reader.ReadInt32();
         for (int i = 0; i < count; i++)
         {

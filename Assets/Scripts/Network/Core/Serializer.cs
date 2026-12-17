@@ -1,11 +1,13 @@
-using System;
 using System.IO;
 using System.Text;
 using UnityEngine;
 
-// Turns messages into bytes and back. Every message starts with its MsgType byte, and then
-// the fields are written one after another in a fixed order: the reader must read the same
-// fields, in the same order and with the same types, because the bytes do not say what they are.
+// Turns messages into bytes and back. The fields are written one after another in a fixed
+// order: the reader must read the same fields, in the same order and with the same types,
+// because the bytes do not say what they are.
+//
+// Game packets are built by GameNet (header + MsgType); the functions here only write or read
+// the part that comes after the MsgType byte.
 public static class Serializer
 {
     const int MaxBones = 32;
@@ -17,6 +19,7 @@ public static class Serializer
     }
 
     // ---------------------------------------------------------------------------- Text ---
+    // A whole lobby datagram: [Text][string]
     public static byte[] Text(string text)
     {
         MemoryStream stream = new MemoryStream();
@@ -28,16 +31,15 @@ public static class Serializer
 
     public static string ReadText(byte[] data)
     {
-        return Open(data, MsgType.Text).ReadString();
+        BinaryReader reader = new BinaryReader(new MemoryStream(data));
+        MsgType type = (MsgType)reader.ReadByte();
+        if (type != MsgType.Text) throw new InvalidDataException("expected Text but got " + type);
+        return reader.ReadString();
     }
 
     // --------------------------------------------------------------------- PlayerState ---
-    public static byte[] Serialize(PlayerStateDTO dto)
+    public static void Write(BinaryWriter writer, PlayerStateDTO dto)
     {
-        MemoryStream stream = new MemoryStream();
-        BinaryWriter writer = new BinaryWriter(stream);
-        writer.Write((byte)MsgType.PlayerState);
-        writer.Write(dto.sequence);
         writer.Write(dto.playerIndex);
         writer.Write(dto.growNum);
 
@@ -58,14 +60,11 @@ public static class Serializer
             writer.Write(dto.bonePositions[i].y);
             writer.Write(dto.boneAngles[i]);
         }
-        return stream.ToArray();
     }
 
-    public static PlayerStateDTO DeserializePlayerState(byte[] data)
+    public static PlayerStateDTO ReadPlayerState(BinaryReader reader)
     {
-        BinaryReader reader = Open(data, MsgType.PlayerState);
         PlayerStateDTO dto = new PlayerStateDTO();
-        dto.sequence = reader.ReadUInt16();
         dto.playerIndex = reader.ReadByte();
         dto.growNum = reader.ReadByte();
 
@@ -90,39 +89,12 @@ public static class Serializer
         return dto;
     }
 
-    // ---------------------------------------------------------------------- ObjectState ---
-    public static byte[] Serialize(ObjectStateDTO dto)
-    {
-        MemoryStream stream = new MemoryStream();
-        BinaryWriter writer = new BinaryWriter(stream);
-        writer.Write((byte)MsgType.ObjectState);
-        writer.Write(dto.id);
-        writer.Write(dto.sequence);
-        writer.Write(dto.position.x);
-        writer.Write(dto.position.y);
-        writer.Write(dto.angle);
-        return stream.ToArray();
-    }
-
-    public static ObjectStateDTO DeserializeObjectState(byte[] data)
-    {
-        BinaryReader reader = Open(data, MsgType.ObjectState);
-        ObjectStateDTO dto = new ObjectStateDTO();
-        dto.id = reader.ReadUInt32();
-        dto.sequence = reader.ReadUInt16();
-        dto.position = new Vector2(reader.ReadSingle(), reader.ReadSingle());
-        dto.angle = reader.ReadSingle();
-        return dto;
-    }
-
     // ---------------------------------------------------------------------------- Event ---
-    // 'eventId' is the number the receiver sends back in the Ack.
-    public static byte[] Serialize(GameEventDTO ev, ushort eventId)
+    // One message of the events ReliableChannel. The channel adds its own id and length.
+    public static byte[] Serialize(GameEventDTO ev)
     {
         MemoryStream stream = new MemoryStream();
         BinaryWriter writer = new BinaryWriter(stream);
-        writer.Write((byte)MsgType.Event);
-        writer.Write(eventId);
         writer.Write((byte)ev.kind);
         writer.Write(ev.id);
         writer.Write(ev.x);
@@ -133,10 +105,9 @@ public static class Serializer
         return stream.ToArray();
     }
 
-    public static GameEventDTO DeserializeEvent(byte[] data, out ushort eventId)
+    public static GameEventDTO DeserializeEvent(byte[] data)
     {
-        BinaryReader reader = Open(data, MsgType.Event);
-        eventId = reader.ReadUInt16();
+        BinaryReader reader = new BinaryReader(new MemoryStream(data));
         GameEventDTO ev = new GameEventDTO();
         ev.kind = (GameEventKind)reader.ReadByte();
         ev.id = reader.ReadUInt32();
@@ -146,21 +117,6 @@ public static class Serializer
         ev.dy = reader.ReadSingle();
         ev.text = reader.ReadString();
         return ev;
-    }
-
-    // ------------------------------------------------------------------------------ Ack ---
-    public static byte[] Ack(ushort eventId)
-    {
-        MemoryStream stream = new MemoryStream();
-        BinaryWriter writer = new BinaryWriter(stream);
-        writer.Write((byte)MsgType.Ack);
-        writer.Write(eventId);
-        return stream.ToArray();
-    }
-
-    public static ushort ReadAck(byte[] data)
-    {
-        return Open(data, MsgType.Ack).ReadUInt16();
     }
 
     // "04 01 00 02 ...": the bytes as hexadecimal, to show them in the README or in the console.
@@ -174,14 +130,5 @@ public static class Serializer
             sb.Append(data[i].ToString("X2"));
         }
         return sb.ToString();
-    }
-
-    // Reads the type byte and checks it is the one we expect.
-    static BinaryReader Open(byte[] data, MsgType expected)
-    {
-        BinaryReader reader = new BinaryReader(new MemoryStream(data));
-        MsgType type = (MsgType)reader.ReadByte();
-        if (type != expected) throw new InvalidDataException("expected " + expected + " but got " + type);
-        return reader;
     }
 }

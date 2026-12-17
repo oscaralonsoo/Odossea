@@ -6,6 +6,9 @@ using UnityEngine.UI;
 
 public class InGameMenuManager : MonoBehaviour
 { 
+    // Online the game cannot stop (the other PC keeps playing), so the pause menu does not set
+    // Time.timeScale = 0: this flag says the menu is open and the local player ignores its input.
+    public static bool IsPaused { get; private set; }
 
     // PANELS
     public UIPanel pausePanel;
@@ -70,7 +73,7 @@ public class InGameMenuManager : MonoBehaviour
     {
         if (isTransitioning) return false;
 
-        if (Time.timeScale == 0)
+        if (IsPaused)
             {
                 resumeButton.Select();
                 Resume();
@@ -87,7 +90,8 @@ public class InGameMenuManager : MonoBehaviour
     {
         if (isTransitioning) return;
 
-        Time.timeScale = 0;
+        IsPaused = true;
+        if (!NetSession.IsOnline) Time.timeScale = 0;
         overlayPanel.SetActive(true);
         pausePanel.Show();
         current = pausePanel;
@@ -95,6 +99,7 @@ public class InGameMenuManager : MonoBehaviour
 
     public void Resume()
     {
+        IsPaused = false;
         Time.timeScale = 1;
 
         pausePanel.Hide();
@@ -167,6 +172,7 @@ public class InGameMenuManager : MonoBehaviour
     public void LoadMainMenu(string scene)
     {
         isTransitioning = true;
+        IsPaused = false;
         Time.timeScale = 1;
         overlayPanel.SetActive(false);
         SceneTransitionManager.Instance.LoadScene(scene);
@@ -174,6 +180,7 @@ public class InGameMenuManager : MonoBehaviour
     public void ConfirmRestart()
     {
         isTransitioning = true;
+        IsPaused = false;
         Time.timeScale = 1;
 
         pausePanel.Hide();
@@ -273,4 +280,7 @@ public class InGameMenuManager : MonoBehaviour
         ApplyGraphicsSettings();
     }
 
+
+    // A new level starts unpaused.
+    void OnDestroy() { IsPaused = false; }
 }

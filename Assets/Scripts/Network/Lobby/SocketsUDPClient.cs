@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using System.Threading;
 using TMPro;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -53,6 +52,7 @@ public class SocketsUDPClient : NetLink
     long m_lastJoinMs;
     int m_joinAttempts;
     long m_lastHeardMs;
+    long m_lastPingMs;
     bool m_hostHeartbeat;               // the host sends SPING: from then on we watch for its silence
     string m_status = "";
 
@@ -60,12 +60,15 @@ public class SocketsUDPClient : NetLink
     public override bool IsHost { get { return false; } }
     public override int LocalIndex { get { return m_localIndex; } }
 
-    public override void SendGame(byte[] data) { SendRaw(data); }
+    static readonly int[] s_hostOnly = { 0 };
+    public override IList<int> Peers { get { return s_hostOnly; } }
+
+    public override void SendGameTo(int peer, byte[] data) { SendRaw(data); }
 
     public override void Shutdown()
     {
         if (!m_running) return;
-        SendText("LEAVE:");
+        SendLeaveNow();
         m_running = false;
         CloseConnection();
     }
@@ -139,7 +142,6 @@ public class SocketsUDPClient : NetLink
 
         Socket socket = m_socket;
         NetUtil.StartThread(delegate { ReceiveLoop(socket); });
-        NetUtil.StartThread(PingLoop);
     }
 
     void ReceiveLoop(Socket socket)
@@ -173,14 +175,6 @@ public class SocketsUDPClient : NetLink
         }
     }
 
-    void PingLoop()
-    {
-        while (m_running)
-        {
-            if (m_confirmed) SendText("PING:");
-            Thread.Sleep(1000);
-        }
-    }
 
     void Update()
     {
@@ -207,6 +201,13 @@ public class SocketsUDPClient : NetLink
         }
 
         if (!m_confirmed) RetryJoin();
+        else if (NetUtil.NowMs - m_lastPingMs >= 1000)
+        {
+            // Once per second, so the host knows we are still here. In Update and not in its own
+            // thread (as before): one thread less, and it goes through the simulator like the rest.
+            m_lastPingMs = NetUtil.NowMs;
+            SendText("PING:");
+        }
     }
 
     void RetryJoin()
@@ -347,7 +348,7 @@ public class SocketsUDPClient : NetLink
     void Disconnected(string message, bool sendLeave)
     {
         if (!m_running) return;
-        if (sendLeave) SendText("LEAVE:");
+        if (sendLeave) SendLeaveNow();
 
         m_running = false;
         CloseConnection();
@@ -391,20 +392,22 @@ public class SocketsUDPClient : NetLink
 
     void OnApplicationQuit()
     {
-        if (m_running) SendText("LEAVE:");
+        if (m_running) SendLeaveNow();
         m_running = false;
         CloseConnection();
     }
 
     // --------------------------------------------------------------- Sending ---
+    // Every datagram goes through the simulator (F2).
     void SendRaw(byte[] data)
     {
-        Socket socket = m_socket;
-        EndPoint server = m_serverEndPoint;
-        if (socket == null || server == null) return;
+        NetSimulator.Send(m_socket, data, m_serverEndPoint);
+    }
 
-        try { socket.SendTo(data, server); }
-        catch (Exception) { }
+    // Not through the simulator: the socket closes right after this.
+    void SendLeaveNow()
+    {
+        NetSimulator.SendNow(m_socket, Serializer.Text("LEAVE:"), m_serverEndPoint);
     }
 
     void SendText(string text) { SendRaw(Serializer.Text(text)); }
