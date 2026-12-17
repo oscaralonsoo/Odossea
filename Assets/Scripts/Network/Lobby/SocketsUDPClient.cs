@@ -155,7 +155,7 @@ public class SocketsUDPClient : NetLink
         m_lastFindMs = -1000;
         m_searchTargets = code != null ? RoomCode.SearchTargets(port) : null;
         m_running = true;
-        SetStatus(code != null ? "Buscando la sala " + code + " en tu red..." : "Conectando a " + entered + ":" + port + " ...");
+        SetStatus(code != null ? "Buscando la sala " + RoomCode.Readable(code) + " en tu red..." : "Conectando a " + entered + ":" + port + " ...");
 
         Socket socket = m_socket;
         NetUtil.StartThread(delegate { ReceiveLoop(socket); });
@@ -167,7 +167,7 @@ public class SocketsUDPClient : NetLink
         long now = NetUtil.NowMs;
         if (now - m_searchStartMs > SearchSeconds * 1000)
         {
-            Disconnected("No hay ninguna sala con el codigo " + m_searchCode + " en tu red. Revisa el codigo, que esteis en la misma red y el firewall (UDP " + port + ")", false);
+            Disconnected("No hay ninguna sala con el codigo " + RoomCode.Readable(m_searchCode) + " en tu red. Revisa el codigo, que esteis en la misma red y el firewall (UDP " + port + ")", false);
             return;
         }
         if (now - m_lastFindMs < 500) return;

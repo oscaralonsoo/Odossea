@@ -104,7 +104,7 @@ public class SocketsUDPServer : NetLink
         NetUtil.StartThread(delegate { ReceiveLoop(socket); });
 
         m_roomCode = RoomCode.NewCode();
-        SetStatus("Codigo de la sala: " + m_roomCode + "   (el otro jugador lo escribe para unirse)");
+        SetStatus("Sala abierta. Pasale el codigo al otro jugador para que se una");
         Debug.Log("[Lobby] sala " + m_roomCode + " en el puerto " + port + ", IP: " + NetUtil.LocalIps());
         RefreshUI();
     }
@@ -497,7 +497,8 @@ public class SocketsUDPServer : NetLink
         if (playersText == null) return;
 
         StringBuilder sb = new StringBuilder();
-        if (m_roomCode.Length > 0) sb.Append("Codigo de la sala: ").Append(m_roomCode).Append('\n');
+        // The code lives here (always on screen); status messages come and go below it.
+        if (m_roomCode.Length > 0) sb.Append("Codigo de la sala:\n<size=150%>").Append(RoomCode.Readable(m_roomCode)).Append("</size>\n\n");
         sb.Append("Sala de espera (").Append(m_players.Count + 1).Append('/').Append(maxPlayers).Append("):\n");
         sb.Append(HostLabel);
         foreach (LobbyPlayer p in m_players)

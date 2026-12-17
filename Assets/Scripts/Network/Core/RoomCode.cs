@@ -32,6 +32,13 @@ public static class RoomCode
         return sb.ToString();
     }
 
+    // The game font (Hydrogen Whiskey) draws 7 like "?" and 2 like "z": the code is shown in
+    // TMP's plain default font so nobody misreads it. Rich text tag, for TextMeshPro texts.
+    public static string Readable(string code)
+    {
+        return "<font=\"LiberationSans SDF\"><b>" + code + "</b></font>";
+    }
+
     // "k7p 2qx" or "K7P-2QX" -> "K7P2QX". Null if it is not a valid code.
     public static string Normalize(string raw)
     {
