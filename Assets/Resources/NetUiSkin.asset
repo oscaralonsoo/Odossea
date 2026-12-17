@@ -1,0 +1,20 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9c9e2033854814141a9d6c678741da5e, type: 3}
+  m_Name: NetUiSkin
+  m_EditorClassIdentifier: Assembly-CSharp::NetUiSkinData
+  titleFont: {fileID: 12800000, guid: 73c07a25d2591734cbbbcc228ed03930, type: 3}
+  textFont: {fileID: 12800000, guid: e3265ab4bf004d28a9537516768c1c75, type: 3}
+  panel: {fileID: 2800000, guid: 1b095bfe1b59ffe4aaa4760957d8bd17, type: 3}
+  button: {fileID: 2800000, guid: 8eb09797e2e22db459b0fc09ba0721a5, type: 3}
+  track: {fileID: 2800000, guid: 39d5d0bd7ef71934fa71c9d19dd0b439, type: 3}
+  thumb: {fileID: 2800000, guid: 4f2ecff27eb2ce149b4c8cc964e18102, type: 3}

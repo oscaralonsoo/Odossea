@@ -480,20 +480,35 @@ public class GameNet : MonoBehaviour
         // F3: RTT and loss measured by the acks (Lab 8 slide 32), to compare with the simulator (F2)
         if (!m_showStats || m_link == null) return;
 
-        float y = 10f;
-        GUI.Label(new Rect(10, y, 600, 22), (IsHost ? "HOST" : "CLIENT") + "  tick " + m_tick
-            + "   " + Linking.Count + " replicated objects   (F3 hides, F2 simulator)");
+        List<string> lines = new List<string>();
+        lines.Add((IsHost ? "HOST" : "CLIENT") + "   tick " + m_tick + "   " + Linking.Count + " replicated objects");
         foreach (Peer peer in m_peers.Values)
         {
-            y += 20f;
-            GUI.Label(new Rect(10, y, 900, 22),
-                "peer " + peer.index
+            lines.Add("peer " + peer.index
                 + "   RTT " + (peer.delivery.rtt * 1000f).ToString("0") + " ms"
                 + "   loss " + (peer.delivery.Loss * 100f).ToString("0.0") + " %"
-                + "   in flight " + peer.delivery.InFlight
-                + "   events waiting " + peer.events.Unacked
+                + "   in flight " + peer.delivery.InFlight);
+            lines.Add("      events waiting " + peer.events.Unacked
                 + "   " + peer.bytesLastSecond + " B/s, " + peer.packetsLastSecond + " pkt/s"
                 + "   render " + (peer.clock.Started ? (peer.clock.newestTick - peer.clock.ShownTick).ToString("0.0") + " ticks behind" : "-"));
         }
+        DrawStats(lines);
+    }
+
+    // The F3 panel (look: NetUiSkin). Static so it can be drawn with sample data too.
+    public static void DrawStats(List<string> lines)
+    {
+        Matrix4x4 oldMatrix = NetUiSkin.Begin();
+        float lineHeight = NetUiSkin.Styled ? 32f : 22f;
+        float height = (NetUiSkin.Styled ? 130f : 60f) + lines.Count * lineHeight;
+        GUILayout.BeginArea(new Rect(20, 20, 960, height), NetUiSkin.Panel);
+        GUILayout.BeginHorizontal();
+        GUILayout.Label("Network", NetUiSkin.Title);
+        GUILayout.FlexibleSpace();
+        GUILayout.Label("(F3 hides, F2 simulator)", NetUiSkin.Small);
+        GUILayout.EndHorizontal();
+        foreach (string line in lines) GUILayout.Label(line, NetUiSkin.Text);
+        GUILayout.EndArea();
+        NetUiSkin.End(oldMatrix);
     }
 }

@@ -4,20 +4,13 @@ using UnityEngine;
 // TextMeshPro assigned for them. It has no buttons and needs nothing in the scene.
 public static class StatusBox
 {
-    static GUIStyle s_style;
-
+    // Look: NetUiSkin.Panel (the options menu panel, or a plain box if the skin is missing).
     public static void Draw(string text)
     {
         if (string.IsNullOrEmpty(text)) return;
 
-        if (s_style == null)
-        {
-            s_style = new GUIStyle(GUI.skin.box);
-            s_style.wordWrap = true;
-            s_style.alignment = TextAnchor.UpperLeft;
-            s_style.fontSize = 16;
-            s_style.normal.textColor = Color.white;
-        }
-        GUI.Box(new Rect(10, 10, Screen.width - 20, 70), text, s_style);
+        Matrix4x4 oldMatrix = NetUiSkin.Begin();
+        GUI.Box(new Rect(20, 20, NetUiSkin.Width - 40, 120), text, NetUiSkin.Panel);
+        NetUiSkin.End(oldMatrix);
     }
 }
