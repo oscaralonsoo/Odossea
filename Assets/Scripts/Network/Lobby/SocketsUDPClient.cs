@@ -285,6 +285,12 @@ public class SocketsUDPClient : NetLink
             return;
         }
 
+        // Only the host talks to us. The FIND goes to several addresses, so the host answers
+        // FOUND several times: before, the second FOUND counted as "the host answered the JOIN",
+        // the JOIN was never sent and the host kicked our first PING. It looked like a ban.
+        if (m_serverEndPoint == null || !m_serverEndPoint.Equals(packet.from)) return;
+        if (IsText(packet.data, "FOUND:")) return;
+
         // The timestamp is the one of the network thread: a long frame (loading a scene)
         // does not look like "the host stopped talking".
         m_lastHeardMs = packet.ms;
@@ -489,6 +495,12 @@ public class SocketsUDPClient : NetLink
     }
 
     // -------------------------------------------------------------------- UI ---
+    static bool IsText(byte[] data, string prefix)
+    {
+        try { return Serializer.TypeOf(data) == MsgType.Text && Serializer.ReadText(data).StartsWith(prefix); }
+        catch (Exception) { return false; }
+    }
+
     static string[] ParseList(string s)
     {
         if (s.Trim().Length == 0) return new string[0];
