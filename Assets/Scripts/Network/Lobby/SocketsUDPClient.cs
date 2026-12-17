@@ -53,6 +53,11 @@ public class SocketsUDPClient : NetLink
     int m_joinAttempts;
     long m_lastHeardMs;
     long m_lastPingMs;
+    string m_searchCode;                // room code we are looking for, null once found (or with an IP)
+    long m_searchStartMs;
+    long m_lastFindMs;
+    List<IPEndPoint> m_searchTargets;
+    const int SearchSeconds = 6;
     bool m_hostHeartbeat;               // the host sends SPING: from then on we watch for its silence
     string m_status = "";
 
@@ -92,27 +97,34 @@ public class SocketsUDPClient : NetLink
         if (roomPanel != null) roomPanel.SetActive(inRoom);
     }
 
-    // Button "Unirse".
+    // Button "Unirse". The field takes the room code the host shows (K7P2QX). An IP still works,
+    // in case the network blocks the broadcast that finds the room.
     public void ConnectToServer()
     {
         if (m_running) return;
 
-        string ip = inputIP != null ? inputIP.text.Trim() : "";
+        string entered = inputIP != null ? inputIP.text.Trim() : "";
         string rawName = inputName != null ? inputName.text.Trim() : "";
 
-        if (ip.Length == 0 || rawName.Length == 0)
+        if (entered.Length == 0 || rawName.Length == 0)
         {
-            SetStatus("Escribe tu nombre y la IP del servidor");
+            SetStatus("Escribe tu nombre y el codigo de la sala");
             return;
         }
 
-        if (ip.ToLower() == "localhost") ip = "127.0.0.1";
+        if (entered.ToLower() == "localhost") entered = "127.0.0.1";
 
-        IPAddress address;
-        if (!IPAddress.TryParse(ip, out address))
+        IPAddress address = null;
+        string code = null;
+        if (!IPAddress.TryParse(entered, out address))
         {
-            SetStatus("La IP '" + ip + "' no es valida (ejemplo: 192.168.1.20)");
-            return;
+            address = null;
+            code = RoomCode.Normalize(entered);
+            if (code == null)
+            {
+                SetStatus("El codigo '" + entered + "' no es valido: son " + RoomCode.Length + " letras y numeros, como K7P2QX");
+                return;
+            }
         }
 
         try
@@ -121,8 +133,9 @@ public class SocketsUDPClient : NetLink
             // On Windows a UDP socket must be bound BEFORE it receives. Without this the receive
             // thread dies at once and the host removes us by timeout.
             m_socket.Bind(new IPEndPoint(IPAddress.Any, 0));
+            m_socket.EnableBroadcast = true;       // to look for the room code on the whole network
             NetUtil.DisableUdpConnReset(m_socket);
-            m_serverEndPoint = new IPEndPoint(address, port);
+            m_serverEndPoint = address != null ? new IPEndPoint(address, port) : null;
         }
         catch (Exception e)
         {
@@ -137,11 +150,31 @@ public class SocketsUDPClient : NetLink
         m_lastJoinMs = -1000;           // the first JOIN goes out in the next Update
         m_hostHeartbeat = false;
         m_lastHeardMs = NetUtil.NowMs;
+        m_searchCode = code;
+        m_searchStartMs = NetUtil.NowMs;
+        m_lastFindMs = -1000;
+        m_searchTargets = code != null ? RoomCode.SearchTargets(port) : null;
         m_running = true;
-        SetStatus("Conectando a " + ip + ":" + port + " ...");
+        SetStatus(code != null ? "Buscando la sala " + code + " en tu red..." : "Conectando a " + entered + ":" + port + " ...");
 
         Socket socket = m_socket;
         NetUtil.StartThread(delegate { ReceiveLoop(socket); });
+    }
+
+    // Until a host answers FOUND, ask the whole network twice per second, for SearchSeconds.
+    void SearchRoom()
+    {
+        long now = NetUtil.NowMs;
+        if (now - m_searchStartMs > SearchSeconds * 1000)
+        {
+            Disconnected("No hay ninguna sala con el codigo " + m_searchCode + " en tu red. Revisa el codigo, que esteis en la misma red y el firewall (UDP " + port + ")", false);
+            return;
+        }
+        if (now - m_lastFindMs < 500) return;
+
+        m_lastFindMs = now;
+        byte[] find = Serializer.Text("FIND:" + m_searchCode);
+        foreach (IPEndPoint target in m_searchTargets) NetSimulator.Send(m_socket, find, target);
     }
 
     void ReceiveLoop(Socket socket)
@@ -200,7 +233,8 @@ public class SocketsUDPClient : NetLink
             return;
         }
 
-        if (!m_confirmed) RetryJoin();
+        if (m_searchCode != null) SearchRoom();
+        else if (!m_confirmed) RetryJoin();
         else if (NetUtil.NowMs - m_lastPingMs >= 1000)
         {
             // Once per second, so the host knows we are still here. In Update and not in its own
@@ -230,6 +264,22 @@ public class SocketsUDPClient : NetLink
     void HandlePacket(NetPacket packet)
     {
         if (packet.data.Length == 0) return;
+
+        // Still looking for the room: only the host with our code matters, and its address is
+        // where the JOIN goes from now on.
+        if (m_searchCode != null)
+        {
+            string answer = null;
+            try { if (Serializer.TypeOf(packet.data) == MsgType.Text) answer = Serializer.ReadText(packet.data); }
+            catch (Exception) { }
+            if (answer != "FOUND:" + m_searchCode) return;
+
+            m_serverEndPoint = packet.from;
+            m_searchCode = null;
+            m_lastJoinMs = -1000;
+            SetStatus("Sala encontrada. Conectando...");
+            return;
+        }
 
         // The timestamp is the one of the network thread: a long frame (loading a scene)
         // does not look like "the host stopped talking".

@@ -45,6 +45,10 @@ public class SocketsUDPServer : NetLink
     bool m_gameStarted;
     long m_nextTickMs;
     string m_status = "";
+    string m_roomCode = "";
+
+    // New every time the room opens, even with the same IP: see RoomCode.
+    public string Code { get { return m_roomCode; } }
 
     // ---------------------------------------------------------------- NetLink ---
     public override bool IsHost { get { return true; } }
@@ -99,7 +103,9 @@ public class SocketsUDPServer : NetLink
         Socket socket = m_socket;
         NetUtil.StartThread(delegate { ReceiveLoop(socket); });
 
-        SetStatus("Servidor UDP abierto en el puerto " + port + ". IP para el otro jugador: " + NetUtil.LocalIps());
+        m_roomCode = RoomCode.NewCode();
+        SetStatus("Codigo de la sala: " + m_roomCode + "   (el otro jugador lo escribe para unirse)");
+        Debug.Log("[Lobby] sala " + m_roomCode + " en el puerto " + port + ", IP: " + NetUtil.LocalIps());
         RefreshUI();
     }
 
@@ -200,6 +206,14 @@ public class SocketsUDPServer : NetLink
     void HandleText(NetPacket packet, string text)
     {
         LobbyPlayer player = FindPlayer(packet.from);
+
+        // Someone on the network looks for a room by its code. Only answer while it can be joined.
+        if (text.StartsWith("FIND:"))
+        {
+            if (!m_gameStarted && text.Substring(5).Trim() == m_roomCode)
+                SendText(packet.from, "FOUND:" + m_roomCode);
+            return;
+        }
 
         if (text.StartsWith("JOIN:"))
         {
@@ -483,6 +497,7 @@ public class SocketsUDPServer : NetLink
         if (playersText == null) return;
 
         StringBuilder sb = new StringBuilder();
+        if (m_roomCode.Length > 0) sb.Append("Codigo de la sala: ").Append(m_roomCode).Append('\n');
         sb.Append("Sala de espera (").Append(m_players.Count + 1).Append('/').Append(maxPlayers).Append("):\n");
         sb.Append(HostLabel);
         foreach (LobbyPlayer p in m_players)
