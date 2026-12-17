@@ -41,6 +41,7 @@ public static class NetCube
         NetCubeObject obj = cube.GetComponentInParent<NetCubeObject>();
         if (obj == null || !obj.IsReplica) return false;
 
+        obj.HideUntilDestroyed();
         if (obj.TryRequestGone())
         {
             GameEventDTO ev = new GameEventDTO();

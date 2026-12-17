@@ -1,3 +1,4 @@
+using System.Collections;
 using System.IO;
 using UnityEngine;
 
@@ -8,19 +9,36 @@ public class NetCubeObject : NetObject
 
     public byte owner;                       // player that shot it, gives the colour
 
+    // The bones move, the root (where DropableCube is) stays where the cube was shot. So the
+    // position that travels is the centre of the bones, not transform.position.
+    const float OwnerIgnoreSeconds = 0.5f;
+
     DropableCube m_cube;
+    Rigidbody2D[] m_bones;
     readonly Interpolation<Vector2> m_states = new Interpolation<Vector2>();
     bool m_looksApplied;
     bool m_goneRequested;
 
     public bool IsReplica { get; private set; }
 
-    void Awake() { m_cube = GetComponentInChildren<DropableCube>(true); }
+    void Awake()
+    {
+        m_cube = GetComponentInChildren<DropableCube>(true);
+        m_bones = GetComponentsInChildren<Rigidbody2D>(true);
+    }
+
+    Vector2 Center()
+    {
+        if (m_bones == null || m_bones.Length == 0) return m_cube.transform.position;
+        Vector2 sum = Vector2.zero;
+        foreach (Rigidbody2D rb in m_bones) sum += rb.position;
+        return sum / m_bones.Length;
+    }
 
     // ------------------------------------------------------------------ Host ---
     public override void Write(BinaryWriter w)
     {
-        Vector2 p = m_cube.transform.position;
+        Vector2 p = Center();
         w.Write(owner);
         w.Write((byte)m_cube.growNum);
         w.Write(p.x);
@@ -43,7 +61,13 @@ public class NetCubeObject : NetObject
         float y = r.ReadSingle();
 
         // The first state places it at once: a new cube does not slide in from (0, 0).
-        if (m_states.Count == 0) MoveTo(new Vector2(x, y));
+        if (m_states.Count == 0)
+        {
+            MoveTo(new Vector2(x, y));
+            // Our own shot: the host already ignores the shooter for a moment, do the same here
+            // or the copy is absorbed the instant it appears on top of us.
+            if (owner == NetSession.LocalIndex) StartCoroutine(IgnoreOwner());
+        }
         m_states.Add(GameNet.Instance.PacketTick, new Vector2(x, y));
 
         while (m_cube.growNum < grow) m_cube.Grow(1);
@@ -64,10 +88,44 @@ public class NetCubeObject : NetObject
         MoveTo(Vector2.Lerp(a, b, t));
     }
 
-    void MoveTo(Vector2 cubePosition)
+    // Moves every (kinematic) bone by the same amount, so the copy keeps its shape.
+    void MoveTo(Vector2 center)
     {
-        Vector2 delta = cubePosition - (Vector2)m_cube.transform.position;
-        transform.position += (Vector3)delta;
+        Vector2 delta = center - Center();
+        if (delta.sqrMagnitude < 1e-8f) return;
+        foreach (Rigidbody2D rb in m_bones)
+        {
+            rb.position += delta;
+            rb.transform.position += (Vector3)delta;
+        }
+    }
+
+    IEnumerator IgnoreOwner()
+    {
+        NetPlayerSync local = NetPlayerSync.Local;
+        if (local == null) yield break;
+
+        Collider2D[] mine = GetComponentsInChildren<Collider2D>(true);
+        Collider2D[] player = local.Player.GetComponentsInChildren<Collider2D>(true);
+        SetIgnore(mine, player, true);
+        yield return new WaitForSeconds(OwnerIgnoreSeconds);
+        SetIgnore(mine, player, false);
+    }
+
+    static void SetIgnore(Collider2D[] a, Collider2D[] b, bool ignore)
+    {
+        foreach (Collider2D x in a)
+            foreach (Collider2D y in b)
+                if (x != null && y != null) Physics2D.IgnoreCollision(x, y, ignore);
+    }
+
+    // Client absorbed it: hide it at once (the host's Destroy comes one RTT later) and never
+    // let it be absorbed twice, which made the player grow on every contact.
+    public void HideUntilDestroyed()
+    {
+        m_cube.collided = true;
+        foreach (Collider2D c in GetComponentsInChildren<Collider2D>(true)) c.enabled = false;
+        foreach (Renderer r in GetComponentsInChildren<Renderer>(true)) r.enabled = false;
     }
 
     void ApplyOwnerLook()
